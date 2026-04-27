@@ -1,0 +1,9 @@
+# NSE F&O expiry calendar
+# Format: YYYY-MM-DD: TICKER1, TICKER2, ...
+# Stocks listed here are excluded from alerts before 10:00 IST on the given date.
+# Monthly expiry is the last Thursday of each month.
+# Weekly index expiry (NIFTY, BANKNIFTY) can be added if needed.
+#
+# Example:
+# 2024-01-25: RELIANCE, TCS, INFY
+# 2024-02-29: RELIANCE, HDFCBANK, SBIN
