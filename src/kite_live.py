@@ -26,13 +26,15 @@ from datetime import datetime
 import pandas as pd
 import pytz
 
-from config import ALERT_CUTOFF, ALERT_START
+from config import ALERT_CUTOFF, ALERT_START, RSI_PERIOD_5MIN
 from src.alert_level1 import _alert_key, _parse_hhmm, _scan_ticker, save_state, load_state
 from src.alert_level2 import scan_level2
 from src.expiry_manager import tick_expiry
 from src.kite_data import fetch_15min_kite, fetch_5min_kite, get_instrument_token
+from src.rsi import calculate_rsi
 from src.telegram_bot import (
     flush_queue,
+    format_exit_alert,
     format_expiry_alert,
     format_level1_alert,
     format_level2_alert,
@@ -339,6 +341,7 @@ class LiveSession:
                 self.df_5min[ticker] = pd.concat(
                     [self.df_5min[ticker], row]
                 ) if ticker in self.df_5min else row
+                self._run_exit_check(ticker, candle_ts, date_str)
                 self._run_level2(ticker, candle_ts, date_str)
                 got_5min = True
 
@@ -364,6 +367,62 @@ class LiveSession:
         if got_5min or got_15min:
             flush_queue()
 
+    def _run_exit_check(
+        self, ticker: str, candle_ts: pd.Timestamp, date_str: str
+    ) -> None:
+        """Check exit conditions for all TRIGGERED alerts on this ticker."""
+        triggered = [
+            a for a in self.active_alerts
+            if a["stock"] == ticker and a.get("status") == "TRIGGERED"
+        ]
+        if not triggered or ticker not in self.df_5min:
+            return
+
+        df5    = self.df_5min[ticker]
+        day_df = df5[df5.index.date == candle_ts.date()]
+        if day_df.empty or len(day_df) < 2:
+            return
+
+        vwap    = calculate_vwap(day_df)
+        rsi     = calculate_rsi(day_df["Close"], RSI_PERIOD_5MIN)
+        idx     = len(day_df) - 1
+        close   = float(day_df["Close"].iloc[idx])
+        vwap_v  = None if pd.isna(vwap.iloc[idx])  else float(vwap.iloc[idx])
+        rsi_v   = None if pd.isna(rsi.iloc[idx])   else float(rsi.iloc[idx])
+
+        state_changed = False
+        for alert in triggered:
+            direction = alert["direction"]
+            sl        = alert.get("stop_loss")
+            reason    = None
+
+            if direction == "BULLISH":
+                if sl and close <= sl:
+                    reason = f"SL hit ({close:.2f} ≤ {sl:.2f})"
+                elif vwap_v is not None and close < vwap_v:
+                    reason = f"Below VWAP ({close:.2f} < {vwap_v:.2f})"
+                elif rsi_v is not None and rsi_v < 50:
+                    reason = f"RSI < 50 ({rsi_v:.1f})"
+            else:
+                if sl and close >= sl:
+                    reason = f"SL hit ({close:.2f} ≥ {sl:.2f})"
+                elif vwap_v is not None and close > vwap_v:
+                    reason = f"Above VWAP ({close:.2f} > {vwap_v:.2f})"
+                elif rsi_v is not None and rsi_v > 50:
+                    reason = f"RSI > 50 ({rsi_v:.1f})"
+
+            if reason:
+                alert["status"]          = "EXITED"
+                alert["exit_price"]      = close
+                alert["exit_reason"]     = reason
+                alert["exit_timestamp"]  = str(candle_ts)
+                queue_message(format_exit_alert(alert))
+                logger.info("Exit: %s %s — %s", ticker, direction, reason)
+                state_changed = True
+
+        if state_changed:
+            save_state(self.active_alerts, date_str)
+
     def _run_level2(
         self, ticker: str, candle_ts: pd.Timestamp, date_str: str
     ) -> None:
@@ -387,11 +446,13 @@ class LiveSession:
         for alert in alerts:
             result = scan_level2(alert, df5, vwap)
             if result:
-                alert["status"] = "TRIGGERED"
-                queue_message(format_level2_alert(result))
+                alert.update(result)
+                queue_message(format_level2_alert(alert))
+                save_state(self.active_alerts, date_str)
                 logger.info(
-                    "Level 2 trigger: %s %s at %s (entry %.2f)",
-                    ticker, result["direction"], candle_ts, result["entry_close"],
+                    "Level 2 trigger: %s %s at %s (entry %.2f, SL %.2f)",
+                    ticker, alert["direction"], candle_ts,
+                    alert["entry_close"], alert.get("stop_loss", 0),
                 )
 
     def _run_level1(self, now: pd.Timestamp, date_str: str) -> None:

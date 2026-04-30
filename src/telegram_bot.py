@@ -49,18 +49,35 @@ def format_level1_alert(alert: dict) -> str:
     )
 
 
-def format_level2_alert(result: dict) -> str:
+def format_level2_alert(alert: dict) -> str:
     """Format a Level 2 entry trigger payload as a Telegram message."""
     return (
         f"[LEVEL 2 ENTRY]\n"
-        f"Stock:      {result['stock']}\n"
-        f"Direction:  {result['direction']}\n"
-        f"Entry:      {result['entry_close']}\n"
-        f"Volume:     {result['volume']:,}  (SMA: {int(result['volume_20sma']):,})\n"
-        f"VWAP:       {result['vwap']}  ({result['vwap_status']})\n"
-        f"RSI 5min:   {result['rsi_5min']}\n"
-        f"Time:       {result['timestamp']}\n"
-        f"L1 Time:    {result['level1_timestamp']}"
+        f"Stock:      {alert['stock']}\n"
+        f"Direction:  {alert['direction']}\n"
+        f"Entry:      {alert['entry_close']}\n"
+        f"Stop Loss:  {alert.get('stop_loss', '—')}\n"
+        f"Strike:     {alert.get('atm_strike', '—')} {alert.get('option_type', '')}  "
+        f"(ITM: {alert.get('itm_strike', '—')} {alert.get('option_type', '')})\n"
+        f"Expiry:     {alert.get('expiry', '—')}\n"
+        f"Volume:     {alert['volume']:,}  (SMA: {int(alert['volume_20sma']):,})\n"
+        f"VWAP:       {alert['vwap']}  ({alert['vwap_status']})\n"
+        f"RSI 5min:   {alert['rsi_5min']}\n"
+        f"Time:       {alert['timestamp']}\n"
+        f"L1 Time:    {alert['level1_timestamp']}"
+    )
+
+
+def format_exit_alert(alert: dict) -> str:
+    """Format an exit signal as a Telegram message."""
+    return (
+        f"[EXIT SIGNAL]\n"
+        f"Stock:      {alert['stock']}\n"
+        f"Direction:  {alert['direction']}\n"
+        f"Entry:      {alert.get('entry_close', '—')}\n"
+        f"Exit:       {alert.get('exit_price', '—')}\n"
+        f"Reason:     {alert.get('exit_reason', '—')}\n"
+        f"Time:       {alert.get('exit_timestamp', '—')}"
     )
 
 

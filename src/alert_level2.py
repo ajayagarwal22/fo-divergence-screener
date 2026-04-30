@@ -29,6 +29,7 @@ import yfinance as yf
 
 from config import LEVEL2_EXPIRY_CANDLES, RSI_PERIOD_5MIN, VOLUME_SMA_PERIOD
 from src.rsi import calculate_rsi
+from src.strike_selector import recommend_strike
 from src.vwap import calculate_vwap
 from src.watchlist import _flatten_columns, _to_ist
 
@@ -79,14 +80,14 @@ def check_level2_conditions(
     if direction == "BULLISH":
         return (
             close > prev_high              # condition 1: close above prev candle's high
-            and 40 < rsi_f < 65           # condition 2: momentum building, not overbought
+            and 35 < rsi_f < 70           # condition 2: momentum building, not overbought
             and vol_ok                     # condition 3
             and close > float(vwap_val)   # condition 4
         )
     else:  # BEARISH
         return (
             close < prev_low              # condition 1: close below prev candle's low
-            and 35 < rsi_f < 60          # condition 2: weakening, not yet oversold
+            and 30 < rsi_f < 65          # condition 2: weakening, not yet oversold
             and vol_ok                    # condition 3
             and close < float(vwap_val)  # condition 4
         )
@@ -105,25 +106,37 @@ def _build_payload(
     vol_sma: pd.Series,
     idx: int,
 ) -> dict:
-    close    = round(float(df["Close"].iloc[idx]), 2)
-    vol      = int(df["Volume"].iloc[idx])
-    vol_avg  = round(float(vol_sma.iloc[idx]), 0)
-    vwap_val = round(float(vwap.iloc[idx]), 2)
-    rsi_val  = round(float(rsi.iloc[idx]), 2)
+    direction = alert["direction"]
+    close     = round(float(df["Close"].iloc[idx]), 2)
+    vol       = int(df["Volume"].iloc[idx])
+    vol_avg   = round(float(vol_sma.iloc[idx]), 0)
+    vwap_val  = round(float(vwap.iloc[idx]), 2)
+    rsi_val   = round(float(rsi.iloc[idx]), 2)
+
+    # Stop loss: trigger candle low for bullish, high for bearish
+    stop_loss = round(float(df["Low"].iloc[idx]), 2) if direction == "BULLISH" \
+                else round(float(df["High"].iloc[idx]), 2)
+
+    strike = recommend_strike(close, alert["stock"], direction)
 
     return {
-        "stock":               alert["stock"],
-        "direction":           alert["direction"],
-        "entry_close":         close,
-        "volume":              vol,
-        "volume_20sma":        vol_avg,
-        "vwap":                vwap_val,
-        "vwap_status":         "ABOVE" if close > vwap_val else "BELOW",
-        "rsi_5min":            rsi_val,
-        "timestamp":           str(trigger_ts),
+        "stock":                alert["stock"],
+        "direction":            direction,
+        "entry_close":          close,
+        "stop_loss":            stop_loss,
+        "option_type":          strike["option_type"],
+        "atm_strike":           strike["atm_strike"],
+        "itm_strike":           strike["itm_strike"],
+        "expiry":               strike["expiry"],
+        "volume":               vol,
+        "volume_20sma":         vol_avg,
+        "vwap":                 vwap_val,
+        "vwap_status":          "ABOVE" if close > vwap_val else "BELOW",
+        "rsi_5min":             rsi_val,
+        "timestamp":            str(trigger_ts),
         "divergence_timeframe": alert["timeframe"],
-        "level1_timestamp":    alert["timestamp"],
-        "status":              "TRIGGERED",
+        "level1_timestamp":     alert["timestamp"],
+        "status":               "TRIGGERED",
     }
 
 

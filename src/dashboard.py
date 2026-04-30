@@ -45,6 +45,7 @@ def _load_alerts() -> list[dict]:
 _STATUS_COLOR = {
     "ACTIVE":      "#1a73e8",
     "TRIGGERED":   "#1e8e3e",
+    "EXITED":      "#e65c00",
     "EXPIRED":     "#9e9e9e",
     "EXPIRED_EOD": "#9e9e9e",
 }
@@ -70,19 +71,32 @@ def _direction_badge(direction: str) -> str:
     return direction
 
 
-def _table(rows: list[dict]) -> str:
+def _table(rows: list[dict], mode: str = "active") -> str:
     if not rows:
         return '<p style="color:#aaa;font-style:italic;padding:8px 0">No alerts</p>'
 
-    headers = ["Stock", "Direction", "Timeframe", "RSI Gap", "Signal Time", "Expiry Count", "Status"]
-    keys    = ["stock", "direction", "timeframe", "rsi_gap", "timestamp", "expiry_candle_count", "status"]
+    if mode == "triggered":
+        headers = ["Stock", "Direction", "TF", "Entry", "Stop Loss", "Strike (ATM/ITM)", "Expiry", "Signal Time", "Status"]
+        keys    = ["stock", "direction", "timeframe", "entry_close", "stop_loss", "_strike", "expiry", "timestamp", "status"]
+    elif mode == "exited":
+        headers = ["Stock", "Direction", "Entry", "Exit", "Reason", "Time", "Status"]
+        keys    = ["stock", "direction", "entry_close", "exit_price", "exit_reason", "exit_timestamp", "status"]
+    else:
+        headers = ["Stock", "Direction", "Timeframe", "RSI Gap", "Signal Time", "Expiry Count", "Status"]
+        keys    = ["stock", "direction", "timeframe", "rsi_gap", "timestamp", "expiry_candle_count", "status"]
 
     th = "".join(f"<th>{h}</th>" for h in headers)
     rows_html = ""
     for r in rows:
         cells = ""
         for h, k in zip(headers, keys):
-            val = r.get(k, "—")
+            if k == "_strike":
+                atm = r.get("atm_strike", "—")
+                itm = r.get("itm_strike", "—")
+                opt = r.get("option_type", "")
+                val = f"{atm} / {itm} {opt}" if atm != "—" else "—"
+            else:
+                val = r.get(k, "—")
             if h == "Status":
                 val = _status_badge(str(val))
             elif h == "Direction":
@@ -101,7 +115,7 @@ def _table(rows: list[dict]) -> str:
     </table>"""
 
 
-def _section(title: str, rows: list[dict], dot_color: str) -> str:
+def _section(title: str, rows: list[dict], dot_color: str, mode: str = "active") -> str:
     count = len(rows)
     return f"""
     <div class="card">
@@ -110,7 +124,7 @@ def _section(title: str, rows: list[dict], dot_color: str) -> str:
         <span class="card-title">{title}</span>
         <span class="pill">{count}</span>
       </div>
-      {_table(rows)}
+      {_table(rows, mode=mode)}
     </div>"""
 
 
@@ -130,6 +144,7 @@ def index():
 
     active    = sorted([a for a in alerts if a.get("status") == "ACTIVE"],    key=_sort_key, reverse=True)
     triggered = sorted([a for a in alerts if a.get("status") == "TRIGGERED"], key=_sort_key, reverse=True)
+    exited    = sorted([a for a in alerts if a.get("status") == "EXITED"],    key=_sort_key, reverse=True)
     expired   = sorted([a for a in alerts if a.get("status") in ("EXPIRED", "EXPIRED_EOD")], key=_sort_key, reverse=True)
 
     total = len(alerts)
@@ -238,6 +253,10 @@ def index():
     <div class="lbl">Triggered</div>
   </div>
   <div class="stat-box">
+    <div class="num" style="color:#e65c00">{len(exited)}</div>
+    <div class="lbl">Exited</div>
+  </div>
+  <div class="stat-box">
     <div class="num" style="color:#9e9e9e">{len(expired)}</div>
     <div class="lbl">Expired</div>
   </div>
@@ -248,7 +267,8 @@ def index():
 </div>
 
 {_section("Active Alerts",  active,    "#1a73e8")}
-{_section("Triggered",      triggered, "#1e8e3e")}
+{_section("Triggered",      triggered, "#1e8e3e", mode="triggered")}
+{_section("Exited",         exited,    "#e65c00", mode="exited")}
 {_section("Expired",        expired,   "#9e9e9e")}
 
 <p class="footer">State: {state_path}</p>

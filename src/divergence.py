@@ -94,6 +94,11 @@ def _scan_bullish(
             if rsi_gap < gap_min:
                 continue
 
+            # Condition 4: first RSI low must be below midline — divergence must
+            # originate from weakening/oversold territory, not bullish oscillation
+            if float(rsi_j) >= 50:
+                continue
+
             vol_declining = volume_declining(j, i, vols)
 
             signals.append({
@@ -167,6 +172,11 @@ def _scan_bearish(
             # Condition 3: RSI gap
             rsi_gap = float(rsi_j - rsi_i)
             if rsi_gap < gap_min:
+                continue
+
+            # Condition 4: first RSI high must be above midline — divergence must
+            # originate from overbought/strengthening territory, not bearish oscillation
+            if float(rsi_j) <= 50:
                 continue
 
             vol_declining = volume_declining(j, i, vols)
